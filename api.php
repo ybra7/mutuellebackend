@@ -158,11 +158,55 @@ function require_admin(PDO $db): array {
     return $user;
 }
 
-// ── SEED ADMIN (uniquement si aucun utilisateur n'existe) ────
+// ── SEED MEMBRES ─────────────────────────────────────────────
+$count = (int)$db->query("SELECT COUNT(*) as n FROM membres")->fetch()['n'];
+if ($count === 0) {
+    $membres = [
+        ['Aminata Koné',      '+225 07 12 34 56', '2024-01-15', 5000],
+        ['Moussa Traoré',     '+225 05 23 45 67', '2024-01-15', 5000],
+        ['Fatoumata Diallo',  '+225 07 34 56 78', '2024-02-01', 7500],
+        ['Ibrahim Coulibaly', '+225 05 45 67 89', '2024-03-10', 5000],
+        ['Mariam Bamba',      '+225 07 56 78 90', '2024-03-10', 10000],
+        ['Seydou Ouattara',   '+225 05 67 89 01', '2024-04-01', 5000],
+        ['Kadiatou Camara',   '+225 07 78 90 12', '2024-05-15', 7500],
+    ];
+    $ins = $db->prepare("INSERT INTO membres (nom,telephone,date_adhesion,cotisation_mensuelle) VALUES (?,?,?,?)");
+    foreach ($membres as $mm) $ins->execute($mm);
+
+    $MOIS = ['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
+    $today = new DateTime();
+    $p = $db->prepare("INSERT INTO cotisations (membre_id,mois,montant_paye,date_paiement) VALUES (?,?,?,?)");
+
+    $diff = (new DateTime('2024-01-15'))->diff($today);
+    $n = max(0, $diff->y * 12 + $diff->m);
+    for ($i = 0; $i < $n; $i++)
+        $p->execute([1, $MOIS[$i%12], 5000, (new DateTime('2024-01-15'))->modify("+$i months")->format('Y-m-d')]);
+
+    $diff2 = (new DateTime('2024-01-15'))->diff($today);
+    $n2 = max(0, $diff2->y * 12 + $diff2->m + 2);
+    for ($i = 0; $i < $n2; $i++)
+        $p->execute([2, $MOIS[$i%12], 5000, (new DateTime('2024-01-15'))->modify("+$i months")->format('Y-m-d')]);
+
+    $diff3 = (new DateTime('2024-02-01'))->diff($today);
+    $n3 = max(0, $diff3->y * 12 + $diff3->m - 2);
+    for ($i = 0; $i < $n3; $i++)
+        $p->execute([3, $MOIS[$i%12], 7500, (new DateTime('2024-02-01'))->modify("+$i months")->format('Y-m-d')]);
+
+    for ($i = 0; $i < 3; $i++)
+        $p->execute([5, $MOIS[$i], 10000, (new DateTime('2024-03-10'))->modify("+$i months")->format('Y-m-d')]);
+}
+
+// ── SEED USERS ───────────────────────────────────────────────
 $ucount = (int)$db->query("SELECT COUNT(*) as n FROM users")->fetch()['n'];
 if ($ucount === 0) {
     $db->prepare("INSERT INTO users (membre_id, username, password_hash, role) VALUES (?, ?, ?, ?)")
        ->execute([null, 'admin', password_hash('Admin@2026', PASSWORD_DEFAULT), 'admin']);
+    $all = $db->query("SELECT id FROM membres")->fetchAll();
+    $pu  = $db->prepare("INSERT INTO users (membre_id, username, password_hash, role) VALUES (?, ?, ?, ?)");
+    foreach ($all as $m) {
+        $username = 'm' . str_pad($m['id'], 3, '0', STR_PAD_LEFT);
+        $pu->execute([(int)$m['id'], $username, password_hash('Mutuelle@2026', PASSWORD_DEFAULT), 'membre']);
+    }
 }
 
 // ── PING ─────────────────────────────────────────────────────
@@ -175,6 +219,8 @@ if (str_ends_with($currentUri, '/ping') && ($_SERVER['REQUEST_METHOD'] ?? '') ==
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $uri    = $currentUri;
 
+// Sur Apache/InfinityFree : SCRIPT_NAME='/api.php'
+// Sur php -S             : SCRIPT_NAME = la route elle-même
 $scriptName = $_SERVER['SCRIPT_NAME'] ?? '';
 if (str_ends_with($scriptName, '.php')) {
     $sp = rtrim($scriptName, '/');
@@ -446,7 +492,7 @@ if ($resource === 'cotisations') {
         $c=$s->fetch(); if(!$c) json_out(['message'=>'Paiement introuvable'],404);
         $db->prepare("UPDATE cotisations SET membre_id=?,mois=?,montant_paye=?,date_paiement=?,updated_at=datetime('now') WHERE id=?")
            ->execute([(int)($b['membre_id']??$c['membre_id']),$b['mois']??$c['mois'],(float)($b['montant_paye']??$c['montant_paye']),$b['date_paiement']??$c['date_paiement'],$id]);
-        $s2=$db->prepare("SELECT * FROM cotisations WHERE id=?"); $s2->execute([$id]);
+        $s2=$db->prepare("SELECT * FROM cotisations WHERE id=?"); $s2->execute([$id2]);
         json_out(fmt_cot($s2->fetch(),$db));
     }
     if ($method === 'DELETE' && $id !== null) {
